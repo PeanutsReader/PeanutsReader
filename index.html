@@ -451,7 +451,10 @@
   .stage .notesArea { z-index: 1; }
   .stage .stripArea { z-index: 2; pointer-events: none; }   /* on top, but clicks pass through to the captions beneath */
   .stage { touch-action: none; }                              /* the stage handles pinch and drag itself */
-  .stage .stripArea .frame { pointer-events: auto; }          /* the picture itself still catches clicks, so it covers what is under it */
+  .stage .stripArea .frame { pointer-events: auto; }
+  .stripArea .frame img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+  #out.zoomed .stripArea .frame { cursor: grab; }
+  #out.panning, #out.panning * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }          /* the picture itself still catches clicks, so it covers what is under it */
   .stage .resetZoom { position: absolute; right: 8px; bottom: 8px; z-index: 3; }
   .stage .resetZoom[hidden] { display: none; }
 
@@ -1256,6 +1259,7 @@ function mkFrame(f, alt) {
   const img = new Image();
   img.referrerPolicy = "no-referrer";
   img.alt = alt;
+  img.draggable = false;                              // the picture cannot be dragged out of the tab
   img.src = f.url;
   img.onload = () => fitLayout();
   img.onerror = () => { frame.textContent = ""; frame.appendChild(el("p", "note", "Image failed to load.")); };
@@ -1760,6 +1764,7 @@ function vApply() {
   }
   const rb = document.querySelector("#stage .resetZoom");
   if (rb) rb.hidden = V.s <= 1.02;
+  out.classList.toggle("zoomed", V.s > 1.02);        // shows the grab cursor on computers
 }
 function vZoomAt(cx, cy, s) {                        // zoom while keeping the point under (cx, cy) in place
   const f = vFrame();
@@ -1776,6 +1781,7 @@ function resetZoom() {
   if (f) f.style.transform = "";
   const rb = document.querySelector("#stage .resetZoom");
   if (rb) rb.hidden = true;
+  out.classList.remove("zoomed", "panning");
 }
 function vKey(factor) {
   const a = $("stripArea");
@@ -1792,6 +1798,11 @@ function overStripArea(e) {                          // is the pointer over the 
 }
 out.addEventListener("pointerdown", e => {
   if (!overStripArea(e)) return;
+  if (e.pointerType === "mouse") {
+    if (e.button !== 0) return;                      // only the left button: the right button keeps its normal menu
+    e.preventDefault();                              // no picture drag, no text selection while moving the strip
+    if (V.s > 1.001) out.classList.add("panning");
+  }
   if (out.setPointerCapture) { try { out.setPointerCapture(e.pointerId); } catch (err) {} }
   V.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (V.ptrs.size === 2) {
@@ -1821,6 +1832,7 @@ out.addEventListener("pointermove", e => {
   }
 });
 function vEnd(e) {
+  out.classList.remove("panning");
   const had = V.ptrs.has(e.pointerId);
   V.ptrs.delete(e.pointerId);
   if (V.ptrs.size < 2) V.pinch = null;
@@ -1862,6 +1874,7 @@ out.addEventListener("touchend", e => {
   if (Math.abs(dx) > 60 && Math.abs(dy) < 45 && Math.abs(dx) > Math.abs(dy) * 2) step(dx < 0 ? 1 : -1);
 }, { passive: true });
 out.addEventListener("touchcancel", () => { multi = false; swipe = null; }, { passive: true });
+document.addEventListener("dragstart", e => { if (e.target && e.target.tagName === "IMG") e.preventDefault(); });   // no dragging pictures out of the page
 
 /* ---- about ---- */
 const aboutBox = $("about");
