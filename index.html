@@ -452,6 +452,7 @@
   .stage .stripArea { z-index: 2; pointer-events: none; }   /* on top, but clicks pass through to the captions beneath */
   .stage { touch-action: none; }                              /* the stage handles pinch and drag itself */
   .stage .stripArea .frame { pointer-events: auto; }
+  .frame.loading { visibility: hidden; }
   .stripArea .frame img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
   #out.zoomed .stripArea .frame { cursor: grab; }
   #out.panning, #out.panning * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }          /* the picture itself still catches clicks, so it covers what is under it */
@@ -533,6 +534,7 @@
   <div class="setGroup">
     <p class="setHead">Reading</p>
     <label class="switch"><input type="checkbox" id="skip"><span class="track"><span class="knob"></span></span><span class="txt">Skip missing days</span></label>
+    <label class="switch"><input type="checkbox" id="setSunday"><span class="track"><span class="knob"></span></span><span class="txt">Sunday strips only</span></label>
   </div>
   <div class="setGroup">
     <p class="setHead">Advanced</p>
@@ -605,6 +607,15 @@ function isStripDay(y, m, d) {
   const k = y * 10000 + (m + 1) * 100 + d;
   if (k < 19501002 || k > 20000213) return false;
   return new Date(y, m, d).getDay() === 0 ? k >= 19520106 : k <= 20000103;
+}
+const isSunday = (y, m, d) => new Date(y, m, d).getDay() === 0;
+function nearestSundayStrip(y, m, d) {               // the Sunday strip on or after a date (the first or last one if the date is outside the run)
+  if (y * 10000 + (m + 1) * 100 + d < 19520106) return { y: 1952, m: 0, d: 6 };
+  let t = new Date(y, m, d);
+  for (let i = 0; i < 8; i++, t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1)) {
+    if (isStripDay(t.getFullYear(), t.getMonth(), t.getDate()) && t.getDay() === 0) return { y: t.getFullYear(), m: t.getMonth(), d: t.getDate() };
+  }
+  return { y: 2000, m: 1, d: 13 };
 }
 function expectedIn(y, m) {                        // how many strips this month should have
   const r = range(y, m);
@@ -785,22 +796,14 @@ async function resolveMonth(y, m, onGaps) {
   const [lo, hi] = range(y, m);
   const files = await listPage(y, m);
 
-  // Neighbouring month pages, in case a strip is filed under the wrong month.
-  const neighbours = [];
-  for (const dm of [-1, 1]) {
-    const idx = y * 12 + m + dm;
-    if (idx < FIRST_IDX || idx > LAST_IDX) continue;
-    try { neighbours.push(await listPage(Math.floor(idx / 12), idx % 12)); } catch (e) { /* optional */ }
-  }
-
   const claimed = new Set(Object.keys(overrides));   // files you labeled by hand
   const fixNote = t => {
     const w = y === 1997 && /198[78]/.exec(t);
     return w ? `Year corrected: the wiki file name says ${w[0]}, this is 1997.` : undefined;
   };
   const byDay = {}, other = [], seen = new Set();
-  const add = (d, f, note, manual) => {
-    (byDay[d] = byDay[d] || []).push({ title: f.title, url: f.url, note, override: !!manual });
+  const add = (d, f, note, manual, nb) => {
+    (byDay[d] = byDay[d] || []).push({ title: f.title, url: f.url, note, override: !!manual, nb: !!nb });
   };
 
   // 1. this month's page
@@ -822,14 +825,23 @@ async function resolveMonth(y, m, onGaps) {
     }
   }
 
-  // 3. files on the neighbouring months' pages whose names say this month
-  for (const nf of neighbours) {
-    for (const f of nf) {
-      if (!f.url || claimed.has(f.title) || seen.has(f.url)) continue;
-      const d = dayOf(stripExt(f.title), y, m, days, true);
-      if (d) {
-        seen.add(f.url);
-        add(d, f, [fixNote(f.title), "Found on a neighbouring month's page."].filter(Boolean).join(" "));
+  // 3. only when some strips are still missing: look on the neighbouring months' pages (a strip can be filed
+  //    under the wrong month). Both pages are fetched at the same time.
+  const missingNow = () => { let n = 0; for (let d = lo; d <= hi; d++) if (!byDay[d] && isStripDay(y, m, d)) n++; return n; };
+  if (missingNow()) {
+    const lists = await Promise.all([-1, 1].map(async dm => {
+      const idx = y * 12 + m + dm;
+      if (idx < FIRST_IDX || idx > LAST_IDX) return [];
+      try { return await listPage(Math.floor(idx / 12), idx % 12); } catch (e) { return []; }
+    }));
+    for (const nf of lists) {
+      for (const f of nf) {
+        if (!f.url || claimed.has(f.title) || seen.has(f.url)) continue;
+        const d = dayOf(stripExt(f.title), y, m, days, true);
+        if (d) {
+          seen.add(f.url);
+          add(d, f, [fixNote(f.title), "Found on a neighbouring month's page."].filter(Boolean).join(" "), false, true);
+        }
       }
     }
   }
@@ -947,9 +959,9 @@ function loadPosition() {
 
 function updateNav() {
   const i = cur.y * 12 + cur.m, k = ymd(cur.y, cur.m, cur.d);
-  $("prev").disabled = i <= FIRST_IDX;
+  $("prev").disabled = i <= (sundayOnly ? 1952 * 12 : FIRST_IDX);
   $("next").disabled = i >= LAST_IDX;
-  $("prevDay").disabled = k <= 19501002;
+  $("prevDay").disabled = k <= (sundayOnly ? 19520106 : 19501002);
   $("nextDay").disabled = k >= 20000213;
 }
 function showReader() {
@@ -964,7 +976,7 @@ function showStats() {
   renderStats();
 }
 function openMonthIdx(idx) {
-  idx = Math.max(FIRST_IDX, Math.min(LAST_IDX, idx));
+  idx = Math.max(sundayOnly ? 1952 * 12 : FIRST_IDX, Math.min(LAST_IDX, idx));
   window.scrollTo(0, 0);
   showDay(Math.floor(idx / 12), idx % 12, "first");
 }
@@ -974,10 +986,11 @@ async function step(delta) {
     ({ y, m, d } = shiftDay(y, m, d, delta));
     if (!validDate(y, m, d)) return;
     if (!isStripDay(y, m, d)) continue;              // the strip never ran that day
+    if (sundayOnly && !isSunday(y, m, d)) continue;   // Sunday mode: skip the other days
     if (!skipMissing) break;
     try { if ((await resolveMonth(y, m)).byDay[d]) break; } catch (e) { break; }
   }
-  if (!validDate(y, m, d) || !isStripDay(y, m, d)) return;
+  if (!validDate(y, m, d) || !isStripDay(y, m, d) || (sundayOnly && !isSunday(y, m, d))) return;
   window.scrollTo(0, 0);
   showDay(y, m, d);
 }
@@ -1144,7 +1157,7 @@ function monthNotes(y, m) {
 async function getNotes(f, y, m, d) {
   if (f.idx) { const n = decodeEntry(f.idx); return n.paras.length ? n : null; }   // notes come with the index
   const key = normName(f.title);
-  const cands = [[y, m], monthShift(y, m, -1), monthShift(y, m, 1)]
+  const cands = (f.nb ? [[y, m], monthShift(y, m, -1), monthShift(y, m, 1)] : [[y, m]])   // neighbouring pages only for a strip found there
     .filter(([yy, mm]) => yy * 12 + mm >= FIRST_IDX && yy * 12 + mm <= LAST_IDX);
   for (const [yy, mm] of cands) {
     try {
@@ -1254,26 +1267,82 @@ async function fillNotes(box, f, y, m, d, my) {
 }
 
 /* ---- drawing a day ---- */
+const imgReady = new Set();                          // pictures already loaded in this visit
+function preloadImage(url, ms) {                     // resolves when the picture is loaded (or after ms, so one slow picture never blocks)
+  if (imgReady.has(url)) return Promise.resolve();
+  return new Promise(resolve => {
+    const im = new Image();
+    im.referrerPolicy = "no-referrer";
+    const timer = setTimeout(resolve, ms);
+    im.onload = () => { clearTimeout(timer); imgReady.add(url); resolve(); };
+    im.onerror = () => { clearTimeout(timer); resolve(); };
+    im.src = url;
+  });
+}
+
+// the next and previous strips in the current mode (Sundays only in Sunday mode)
+function nextStripDate(y, m, d, delta) {
+  for (let n = 0; n < 400; n++) {
+    ({ y, m, d } = shiftDay(y, m, d, delta));
+    if (!validDate(y, m, d)) return null;
+    if (!isStripDay(y, m, d)) continue;
+    if (sundayOnly && !isSunday(y, m, d)) continue;
+    return { y, m, d };
+  }
+  return null;
+}
+// Quietly get the strips you are most likely to open next: the next one, the previous one, and the one after next.
+let prefetchTimer = 0;
+function prefetchNeighbours(my) {
+  clearTimeout(prefetchTimer);
+  prefetchTimer = setTimeout(async () => {          // after the current strip has had its turn
+    const n1 = nextStripDate(cur.y, cur.m, cur.d, 1), p1 = nextStripDate(cur.y, cur.m, cur.d, -1);
+    const n2 = n1 && nextStripDate(n1.y, n1.m, n1.d, 1);
+    for (const t of [n1, p1, n2]) {
+      if (!t || my !== token) return;               // stop as soon as you move on
+      try {
+        const r = await resolveMonth(t.y, t.m);
+        const f = (r.byDay[t.d] || [])[0];
+        if (!f) continue;
+        await preloadImage(f.url, 8000);
+        if (showCaptions && t.m !== cur.m && my === token) getNotes(f, t.y, t.m, t.d).catch(() => {});   // and its notes, if it is in another month
+      } catch (e) { /* best effort */ }
+    }
+  }, 250);
+}
+
 function mkFrame(f, alt) {
   const frame = el("div", "frame");
+  frame.classList.add("loading");                    // hidden until the picture is sized, so it never flashes at full size
+  setTimeout(() => frame.classList.remove("loading"), 5000);
   const img = new Image();
   img.referrerPolicy = "no-referrer";
   img.alt = alt;
   img.draggable = false;                              // the picture cannot be dragged out of the tab
   img.src = f.url;
-  img.onload = () => fitLayout();
-  img.onerror = () => { frame.textContent = ""; frame.appendChild(el("p", "note", "Image failed to load.")); };
+  img.onload = () => { imgReady.add(f.url); fitLayout(); };
+  img.onerror = () => { frame.classList.remove("loading"); frame.textContent = ""; frame.appendChild(el("p", "note", "Image failed to load.")); };
   frame.appendChild(img);
   return frame;
 }
 
 async function showDay(y, m, d) {
+  if (sundayOnly) {                                  // Sunday mode: always land on a Sunday strip
+    if (d === "first" || d === "last") {
+      if (y * 12 + m < 1952 * 12) { y = 1952; m = 0; d = "first"; }   // Sunday strips began in January 1952
+    } else if (!(isStripDay(y, m, d) && isSunday(y, m, d))) {
+      const t = nearestSundayStrip(y, m, d);
+      y = t.y; m = t.m; d = t.d;
+      toast("Sunday strips only: showing the next Sunday");
+    }
+  }
   showReader();
   const my = ++token;
   if (typeof d === "number") cur = { y, m, d }; else cur = { y, m, d: cur.d };
   updateNav();
   statusEl.textContent = "Loading…";
-  out.innerHTML = "";
+  if (!$("stage")) out.innerHTML = "";               // keep showing the current strip until the next one is ready
+  if (showCaptions && !(INDEX && INDEX.months[y + "-" + m])) monthDoc(y, m).catch(() => {});   // fetch the notes page at the same time as the strips
 
   let res;
   try {
@@ -1291,10 +1360,13 @@ async function showDay(y, m, d) {
 
   const { byDay, lo, hi } = res;
   if (d === "first" || d === "last") {
-    const ds = Object.keys(byDay).map(Number).filter(x => x >= lo && x <= hi).sort((a, b) => a - b);
+    let ds = Object.keys(byDay).map(Number).filter(x => x >= lo && x <= hi && (!sundayOnly || isSunday(y, m, x))).sort((a, b) => a - b);
+    if (!ds.length && sundayOnly) for (let x = lo; x <= hi; x++) if (isStripDay(y, m, x) && isSunday(y, m, x)) ds.push(x);   // Sundays that are missing still count
     d = ds.length ? (d === "first" ? ds[0] : ds[ds.length - 1]) : (d === "first" ? lo : hi);
   }
   d = Math.max(lo, Math.min(hi, d));
+  const first = (byDay[d] || [])[0];
+  if (first) { await preloadImage(first.url, 6000); if (my !== token) return; }   // show the new strip once its picture has arrived
   cur = { y, m, d };
   savePosition();
   updateNav();
@@ -1382,11 +1454,7 @@ function renderDay(res, my) {
     }
   }
 
-  // warm the neighbouring days so paging is quick
-  for (const dd of [d - 1, d + 1]) {
-    const nf = byDay[dd] && byDay[dd][0];
-    if (nf) { const im = new Image(); im.referrerPolicy = "no-referrer"; im.src = nf.url; }
-  }
+  prefetchNeighbours(my);                            // get the likely next strips ready
   fitLayout();
 }
 
@@ -1416,6 +1484,7 @@ function fitLayoutInner() {
       const k = Math.min((W - CHROME) / img.naturalWidth, h / img.naturalHeight);
       img.style.width = Math.floor(img.naturalWidth * k) + "px";
       img.style.height = Math.floor(img.naturalHeight * k) + "px";
+      if (img.parentElement) img.parentElement.classList.remove("loading");   // sized: now it can be shown
     }
   };
   // shrink the notes text until it fits maxH; returns the height it needs (never more than maxH)
@@ -1718,7 +1787,7 @@ function goSearch() {
   const t = new Date(yy, m, d);
   if (t.getMonth() !== m || t.getDate() !== d) { pMsg.textContent = `${MONTHS[m]} ${yy} has no ${ordinal(d)}.`; return; }
   if (!validDate(yy, m, d)) { pMsg.textContent = "The strip ran from October 2, 1950 to February 13, 2000."; return; }
-  if (!isStripDay(yy, m, d)) { pMsg.textContent = "No strip ran that day. Sunday strips began January 6, 1952, and the last daily ran January 3, 2000."; return; }
+  if (!sundayOnly && !isStripDay(yy, m, d)) { pMsg.textContent = "No strip ran that day. Sunday strips began January 6, 1952, and the last daily ran January 3, 2000."; return; }
   openChooser(false);
   window.scrollTo(0, 0);
   showDay(yy, m, d);
@@ -1885,9 +1954,9 @@ aboutBox.addEventListener("click", e => { if (e.target === aboutBox && aboutBox.
 /* ---- settings: fun fact captions and skipping missing days ---- */
 const SET_STORE = "strip-reader-settings-v1";
 const CAP_START = { s: 1.0, m: 1.25, l: 1.5 };      // starting caption size in rem; text still shrinks to fit
-let showCaptions = true, capSize = "m", showTools = false;
+let showCaptions = true, capSize = "m", showTools = false, sundayOnly = false;
 function saveSettings() {
-  try { localStorage.setItem(SET_STORE, JSON.stringify({ captions: showCaptions, size: capSize, skip: skipMissing, tools: showTools })); } catch (e) {}
+  try { localStorage.setItem(SET_STORE, JSON.stringify({ captions: showCaptions, size: capSize, skip: skipMissing, tools: showTools, sunday: sundayOnly })); } catch (e) {}
 }
 function loadSettings() {
   try {
@@ -1896,6 +1965,7 @@ function loadSettings() {
     showCaptions = o.captions !== false;
     if (CAP_START[o.size]) capSize = o.size;
     showTools = o.tools === true;
+    sundayOnly = o.sunday === true;
     if (typeof o.skip === "boolean") skipMissing = o.skip;
   } catch (e) {}
 }
@@ -1904,6 +1974,9 @@ function syncSettingsUI() {
   $("setSize").value = capSize;
   $("setSize").disabled = !showCaptions;
   $("skip").checked = skipMissing;
+  $("setSunday").checked = sundayOnly;
+  $("prevDay").innerHTML = sundayOnly ? "&lsaquo; Previous Sunday" : "&lsaquo; Previous day";   // the buttons say what they do
+  $("nextDay").innerHTML = sundayOnly ? "Next Sunday &rsaquo;" : "Next day &rsaquo;";
   $("setTools").checked = showTools;
   $("buildIdx").hidden = !showTools;
 }
@@ -1930,6 +2003,18 @@ $("setCaptions").addEventListener("change", e => {
   showDay(cur.y, cur.m, cur.d);
 });
 $("setSize").addEventListener("change", e => { capSize = e.target.value; saveSettings(); fitLayout(); });
+$("setSunday").addEventListener("change", e => {
+  sundayOnly = e.target.checked;
+  saveSettings(); syncSettingsUI();
+  if (sundayOnly && !(isStripDay(cur.y, cur.m, cur.d) && isSunday(cur.y, cur.m, cur.d))) {
+    const t = nearestSundayStrip(cur.y, cur.m, cur.d);           // move to the next Sunday strip
+    toast("Sunday strips only");
+    showDay(t.y, t.m, t.d);
+  } else {
+    updateNav();
+    toast(sundayOnly ? "Sunday strips only" : "All strips");
+  }
+});
 $("setTools").addEventListener("change", e => {
   showTools = e.target.checked; if (!showTools) unplacedOpen = false;
   saveSettings(); syncSettingsUI(); showDay(cur.y, cur.m, cur.d);
