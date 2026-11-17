@@ -534,7 +534,7 @@
   <div class="setGroup">
     <p class="setHead">Reading</p>
     <label class="switch"><input type="checkbox" id="skip"><span class="track"><span class="knob"></span></span><span class="txt">Skip missing days</span></label>
-    <label class="switch"><input type="checkbox" id="setSunday"><span class="track"><span class="knob"></span></span><span class="txt">Sunday strips only</span></label>
+    <label class="switch"><input type="checkbox" id="setSunday"><span class="track"><span class="knob"></span></span><span class="txt">Sunday strips only (press S)</span></label>
   </div>
   <div class="setGroup">
     <p class="setHead">Advanced</p>
@@ -2003,8 +2003,8 @@ $("setCaptions").addEventListener("change", e => {
   showDay(cur.y, cur.m, cur.d);
 });
 $("setSize").addEventListener("change", e => { capSize = e.target.value; saveSettings(); fitLayout(); });
-$("setSunday").addEventListener("change", e => {
-  sundayOnly = e.target.checked;
+function applySundayMode(on) {                        // used by the Settings switch and the S key
+  sundayOnly = on;
   saveSettings(); syncSettingsUI();
   if (sundayOnly && !(isStripDay(cur.y, cur.m, cur.d) && isSunday(cur.y, cur.m, cur.d))) {
     const t = nearestSundayStrip(cur.y, cur.m, cur.d);           // move to the next Sunday strip
@@ -2014,7 +2014,8 @@ $("setSunday").addEventListener("change", e => {
     updateNav();
     toast(sundayOnly ? "Sunday strips only" : "All strips");
   }
-});
+}
+$("setSunday").addEventListener("change", e => applySundayMode(e.target.checked));
 $("setTools").addEventListener("change", e => {
   showTools = e.target.checked; if (!showTools) unplacedOpen = false;
   saveSettings(); syncSettingsUI(); showDay(cur.y, cur.m, cur.d);
@@ -2046,6 +2047,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") step(-1);
   else if (e.key === "ArrowRight") step(1);
   else if (e.key === "f" || e.key === "F") toggleCaptions();
+  else if (e.key === "s" || e.key === "S") applySundayMode(!sundayOnly);
   else if (e.key === "+" || e.key === "=") vKey(1.5);
   else if (e.key === "-" || e.key === "_") vKey(1 / 1.5);
   else if (e.key === "0") resetZoom();
