@@ -781,6 +781,38 @@ const decodeEntry = e => ({
 });
 const stripExt = t => t.replace(/\.[a-z0-9]+$/i, "");
 
+// Known mix-ups on the wiki. Each rule moves a picture from one day to the day before it.
+//  June 11, 1984 also holds the colour version of the Sunday strip for June 10. The Sunday-shaped picture is
+//  moved back to June 10, which leaves only the real daily on June 11.
+const AUTO_MOVE = { "1984-5": { from: 11, to: 10 } };
+function imageSize(url, ms) {                        // a picture's natural size, or null if it cannot be read in time
+  return new Promise(resolve => {
+    const im = new Image();
+    im.referrerPolicy = "no-referrer";
+    const timer = setTimeout(() => resolve(null), ms);
+    im.onload = () => { clearTimeout(timer); resolve(im.naturalWidth && im.naturalHeight ? { w: im.naturalWidth, h: im.naturalHeight } : null); };
+    im.onerror = () => { clearTimeout(timer); resolve(null); };
+    im.src = url;
+  });
+}
+async function applyAutoMoves(key, byDay, fromIndex) {
+  const rule = AUTO_MOVE[key];
+  const list = rule && byDay[rule.from];
+  if (!list || list.length < 2) return;              // one picture only: nothing to untangle
+  const sizes = await Promise.all(list.map(f => imageSize(f.url, 8000)));
+  let pick = -1;
+  if (sizes.every(Boolean)) {                        // a Sunday strip is tall and squarish, a daily is long and thin
+    const ratios = sizes.map(s => s.w / s.h);
+    const low = Math.min(...ratios), high = Math.max(...ratios);
+    if (low < high * 0.8) pick = ratios.indexOf(low);
+  }
+  if (pick < 0) pick = list.findIndex(f => /colou?r|sunday/i.test(f.title));   // otherwise go by the file name
+  if (pick < 0) return;                              // cannot tell which one: leave things as they are
+  const [moved] = list.splice(pick, 1);
+  if (fromIndex && moved.idx) moved.idx = [moved.idx[0], moved.idx[1], 0, 0];  // an older index holds the Monday's notes for it
+  (byDay[rule.to] = byDay[rule.to] || []).unshift(moved);
+}
+
 async function resolveMonth(y, m, onGaps) {
   const key = y + "-" + m;
   if (monthCache.has(key)) return monthCache.get(key);
@@ -788,6 +820,7 @@ async function resolveMonth(y, m, onGaps) {
     const [ilo, ihi] = range(y, m), byDayI = {};
     for (const [ds, list] of Object.entries(INDEX.months[key].d))
       byDayI[+ds] = list.map(e => ({ title: e[0], url: INDEX.base + e[1], note: undefined, override: false, idx: e }));
+    await applyAutoMoves(key, byDayI, true);
     const resI = { byDay: byDayI, other: [], days: daysIn(y, m), lo: ilo, hi: ihi };
     monthCache.set(key, resI);
     return resI;
@@ -865,6 +898,8 @@ async function resolveMonth(y, m, onGaps) {
     seen.add(f.url);
     add(autoDay, f, "Placed automatically: the wiki's file name has no readable date.");
   }
+
+  await applyAutoMoves(key, byDay);                  // untangle known mix-ups (June 11, 1984)
 
   // 5. look up file names directly for days that are still empty
   const gaps = [];
