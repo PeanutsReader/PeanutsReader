@@ -467,6 +467,7 @@
     opacity: 0; pointer-events: none; transition: opacity .15s; white-space: nowrap;
   }
   #toast.show { opacity: 1; }
+  .setNote { margin: 0; font-size: .85rem; color: #ffffff; opacity: .8; line-height: 1.3; }
 </style>
 </head>
 <body>
@@ -501,7 +502,7 @@
 <section id="stats" hidden>
   <div class="statsHead">
     <h2 class="statsTitle">Missing strips</h2>
-    <p class="statsSub">The goal is all 17,897 strips. Here is how much of the run the reader can find, month by month. Click any month to open it.</p>
+    <p class="statsSub">The goal is all 17,897 strips. Here is how much of the run the Peanuts Wiki has, month by month. Click any month to open it.</p>
   </div>
   <div class="cards" id="cards"></div>
   <div class="bar">
@@ -537,6 +538,16 @@
     <label class="switch"><input type="checkbox" id="setSunday"><span class="track"><span class="knob"></span></span><span class="txt">Sunday strips only (press S)</span></label>
   </div>
   <div class="setGroup">
+    <p class="setHead">Where strips come from</p>
+    <label class="setRow"><span>Daily strips</span>
+      <select id="srcDaily"><option value="wiki">Peanuts Wiki</option><option value="search">Peanuts Search (larger)</option></select>
+    </label>
+    <label class="setRow"><span>Sunday strips</span>
+      <select id="srcSunday"><option value="wiki">Peanuts Wiki</option><option value="search">Peanuts Search (larger)</option></select>
+    </label>
+    <p class="setNote">The Peanuts Wiki's fun facts show with every strip, whichever you choose.</p>
+  </div>
+  <div class="setGroup">
     <p class="setHead">Advanced</p>
     <label class="switch"><input type="checkbox" id="setTools"><span class="track"><span class="knob"></span></span><span class="txt">Show data notes and tools</span></label>
   </div>
@@ -553,17 +564,17 @@
 <dialog id="about" aria-labelledby="aboutTitle">
   <h2 id="aboutTitle">About this reader</h2>
   <h3>What this is</h3>
-  <p>An unofficial, fan-made, non-commercial website for reading Peanuts comic strips by date. It is not affiliated with, endorsed by, or sponsored by Peanuts Worldwide, the Schulz family or estate, the Charles M. Schulz Museum, Fandom, or any other rights holder.</p>
+  <p>An unofficial, fan-made, non-commercial website for reading Peanuts comic strips by date. It is not affiliated with, endorsed by, or sponsored by Peanuts Worldwide, the Schulz family or estate, the Charles M. Schulz Museum, Fandom, Peanuts Search, or any other rights holder.</p>
   <h3>Copyright and trademarks</h3>
   <p>PEANUTS, the comic strips, the characters, and the PEANUTS logo are copyrighted works and/or trademarks of Peanuts Worldwide LLC and/or their respective owners. All rights reserved. Nothing on this website grants, transfers, or claims any right in them.</p>
   <h3>Where the content comes from</h3>
-  <p>This website does not store or host any comics. Strip images and notes load straight from the Peanuts Wiki on Fandom into your browser each time you read, and nothing is copied to or redistributed by this site. Text from the Peanuts Wiki is community content, generally available under the Creative Commons Attribution-ShareAlike license (CC BY-SA) unless a page says otherwise. Each wiki page's history lists its authors.</p>
+  <p>This website does not store or host any comics. The fun-fact notes load from the Peanuts Wiki on Fandom, and the strip pictures load from either the Peanuts Wiki or Peanuts Search (peanuts-search.com), whichever you choose in Settings. They go straight into your browser each time you read, and nothing is copied to or redistributed by this site. Text from the Peanuts Wiki is community content, generally available under the Creative Commons Attribution-ShareAlike license (CC BY-SA) unless a page says otherwise. Each wiki page's history lists its authors.</p>
   <p>To load quickly, this website uses an index file that lists which wiki file belongs to each date, along with the wiki's fun-fact notes. The index contains no comic images. The notes are used under CC BY-SA, are credited under each strip, and the index carries the same license.</p>
   <h3>Logo and fonts</h3>
   <p>The logo in the header and the small icon in the browser tab are shown only as personal title graphics and remain the property of their owners.</p>
   <p>The site's lettering is "Groundnut", a font &copy; 1999 John K. Barrow (shared as "Aestheticware"), based on the friendly handwriting of Charles "Sparky" Schulz. It is built into this website and its author's terms apply. Its license note asks everyone who uses it to do something to make the world look a little better. More about the designer: <a href="https://luc.devroye.org/fonts-31999.html" target="_blank" rel="noopener noreferrer">John K. Barrow</a>, on Luc Devroye's type design pages. Characters Groundnut does not include, such as numbers and some punctuation, come from "Strip Marker", an original font made for this site and free to use.</p>
   <h3>Privacy</h3>
-  <p>This website has no accounts, no tracking and no ads, and it does not set cookies itself. Your place, settings and scan results are saved only in your own browser. To show the strips and notes, your browser contacts the Peanuts Wiki (Fandom), and it may load a fallback font from Google Fonts. Those services receive ordinary web requests, such as your IP address, under their own policies.</p>
+  <p>This website has no accounts, no tracking and no ads, and it does not set cookies itself. Your place, settings and scan results are saved only in your own browser. To show the strips and notes, your browser contacts the Peanuts Wiki (Fandom) and, if you choose it in Settings, Peanuts Search (peanuts-search.com), and it may load a fallback font from Google Fonts. Those services receive ordinary web requests, such as your IP address, under their own policies.</p>
   <h3>Your use</h3>
   <p>This website is for personal, non-commercial reading. It does not claim that any use is licensed, permitted, or "fair use", and it is not legal advice. If you copy, share, or republish anything from it, you are responsible for getting any permissions that are required. The site is provided as is, with no warranty. If you are a rights holder and want something changed or removed, please use the contact address below.</p>
   <h3>Source code</h3>
@@ -1015,6 +1026,23 @@ function openMonthIdx(idx) {
   window.scrollTo(0, 0);
   showDay(Math.floor(idx / 12), idx % 12, "first");
 }
+/* ---- where each strip's picture comes from ----
+   Dailies and Sundays are chosen separately in Settings: the Peanuts Wiki, or Peanuts Search (larger pictures, one per date).
+   The Peanuts Wiki is always read as well, because its fun facts go with every strip whichever picture is used. */
+const SEARCH_BASE = "https://peanuts-search.com/I/";
+const searchUrl = (y, m, d) => SEARCH_BASE + y + String(m + 1).padStart(2, "0") + String(d).padStart(2, "0");
+const sourceFor = (y, m, d) => isSunday(y, m, d) ? srcSunday : srcDaily;
+function stripsFor(res, y, m, d) {                   // the pictures to show for a day, from the source chosen for that kind of strip
+  const wiki = res.byDay[d] || [];
+  if (sourceFor(y, m, d) === "search" && isStripDay(y, m, d)) {
+    const url = searchUrl(y, m, d), wf = wiki[0];
+    return [{ title: url.split("/").pop(), url, note: undefined, override: false, nb: false, src: "search",
+              noteFile: wf || { title: "", nb: false },        // the wiki's notes for this day
+              alt: wf ? wf.url : null }];                      // if the picture cannot be loaded, the wiki's copy is tried
+  }
+  return wiki.map(f => ({ ...f, src: "wiki", alt: isStripDay(y, m, d) ? searchUrl(y, m, d) : null }));
+}
+
 async function step(delta) {
   let { y, m, d } = cur;
   for (let n = 0; n < 400; n++) {
@@ -1023,7 +1051,7 @@ async function step(delta) {
     if (!isStripDay(y, m, d)) continue;              // the strip never ran that day
     if (sundayOnly && !isSunday(y, m, d)) continue;   // Sunday mode: skip the other days
     if (!skipMissing) break;
-    try { if ((await resolveMonth(y, m)).byDay[d]) break; } catch (e) { break; }
+    try { if (stripsFor(await resolveMonth(y, m), y, m, d).length) break; } catch (e) { break; }
   }
   if (!validDate(y, m, d) || !isStripDay(y, m, d) || (sundayOnly && !isSunday(y, m, d))) return;
   window.scrollTo(0, 0);
@@ -1268,7 +1296,7 @@ function ownNotes(paras, m, d) {
 
 async function fillNotes(box, f, y, m, d, my) {
   let info = null;
-  try { info = await getNotes(f, y, m, d); } catch (e) {}
+  try { info = await getNotes(f.noteFile || f, y, m, d); } catch (e) {}      // notes always come from the wiki
   if (my !== token) return;
   const paras = (info ? ownNotes(info.paras, m, d) : []).filter(p => !isDateOnly(p.text));   // never a bare date
   if (!paras.length) { box.hidden = true; fitLayout(); return; }                                // no notes, no text
@@ -1337,10 +1365,10 @@ function prefetchNeighbours(my) {
       if (!t || my !== token) return;               // stop as soon as you move on
       try {
         const r = await resolveMonth(t.y, t.m);
-        const f = (r.byDay[t.d] || [])[0];
+        const f = stripsFor(r, t.y, t.m, t.d)[0];
         if (!f) continue;
         await preloadImage(f.url, 8000);
-        if (showCaptions && t.m !== cur.m && my === token) getNotes(f, t.y, t.m, t.d).catch(() => {});   // and its notes, if it is in another month
+        if (showCaptions && t.m !== cur.m && my === token) getNotes(f.noteFile || f, t.y, t.m, t.d).catch(() => {});   // and its notes, if it is in another month
       } catch (e) { /* best effort */ }
     }
   }, 250);
@@ -1355,8 +1383,12 @@ function mkFrame(f, alt) {
   img.alt = alt;
   img.draggable = false;                              // the picture cannot be dragged out of the tab
   img.src = f.url;
-  img.onload = () => { imgReady.add(f.url); fitLayout(); };
-  img.onerror = () => { frame.classList.remove("loading"); frame.textContent = ""; frame.appendChild(el("p", "note", "Image failed to load.")); };
+  let triedOther = false;
+  img.onload = () => { imgReady.add(img.src); fitLayout(); };
+  img.onerror = () => {
+    if (f.alt && !triedOther) { triedOther = true; img.src = f.alt; return; }       // try the other source's copy before giving up
+    frame.classList.remove("loading"); frame.textContent = ""; frame.appendChild(el("p", "note", "Image failed to load."));
+  };
   frame.appendChild(img);
   return frame;
 }
@@ -1395,12 +1427,13 @@ async function showDay(y, m, d) {
 
   const { byDay, lo, hi } = res;
   if (d === "first" || d === "last") {
-    let ds = Object.keys(byDay).map(Number).filter(x => x >= lo && x <= hi && (!sundayOnly || isSunday(y, m, x))).sort((a, b) => a - b);
+    let ds = [];
+    for (let x = lo; x <= hi; x++) if ((!sundayOnly || isSunday(y, m, x)) && stripsFor(res, y, m, x).length) ds.push(x);
     if (!ds.length && sundayOnly) for (let x = lo; x <= hi; x++) if (isStripDay(y, m, x) && isSunday(y, m, x)) ds.push(x);   // Sundays that are missing still count
     d = ds.length ? (d === "first" ? ds[0] : ds[ds.length - 1]) : (d === "first" ? lo : hi);
   }
   d = Math.max(lo, Math.min(hi, d));
-  const first = (byDay[d] || [])[0];
+  const first = stripsFor(res, y, m, d)[0];
   if (first) { await preloadImage(first.url, 6000); if (my !== token) return; }   // show the new strip once its picture has arrived
   cur = { y, m, d };
   savePosition();
@@ -1463,7 +1496,7 @@ function renderDay(res, my) {
     ctl.append(pb, " ", nb, ` ${unplacedIdx + 1} of ${other.length}: ${f.title}  Which day is this? `, inp, " ", btn);
     notesArea.appendChild(ctl);
   } else {
-    const files = (byDay[d] || []).slice().sort((a, b) => a.title.localeCompare(b.title));
+    const files = stripsFor(res, y, m, d).slice().sort((a, b) => a.title.localeCompare(b.title));
     if (!files.length) {
       area.appendChild(el("p", "empty", isStripDay(y, m, d)
         ? `No strip found for ${name} ${ordinal(d)}, ${y}.` + (showTools && other.length ? " One of the unplaced files may belong here." : "")
@@ -1989,9 +2022,9 @@ aboutBox.addEventListener("click", e => { if (e.target === aboutBox && aboutBox.
 /* ---- settings: fun fact captions and skipping missing days ---- */
 const SET_STORE = "strip-reader-settings-v1";
 const CAP_START = { s: 1.0, m: 1.25, l: 1.5 };      // starting caption size in rem; text still shrinks to fit
-let showCaptions = true, capSize = "m", showTools = false, sundayOnly = false;
+let showCaptions = true, capSize = "m", showTools = false, sundayOnly = false, srcDaily = "wiki", srcSunday = "wiki";
 function saveSettings() {
-  try { localStorage.setItem(SET_STORE, JSON.stringify({ captions: showCaptions, size: capSize, skip: skipMissing, tools: showTools, sunday: sundayOnly })); } catch (e) {}
+  try { localStorage.setItem(SET_STORE, JSON.stringify({ captions: showCaptions, size: capSize, skip: skipMissing, tools: showTools, sunday: sundayOnly, srcDaily, srcSunday })); } catch (e) {}
 }
 function loadSettings() {
   try {
@@ -2001,6 +2034,8 @@ function loadSettings() {
     if (CAP_START[o.size]) capSize = o.size;
     showTools = o.tools === true;
     sundayOnly = o.sunday === true;
+    if (o.srcDaily === "search") srcDaily = "search";
+    if (o.srcSunday === "search") srcSunday = "search";
     if (typeof o.skip === "boolean") skipMissing = o.skip;
   } catch (e) {}
 }
@@ -2010,6 +2045,8 @@ function syncSettingsUI() {
   $("setSize").disabled = !showCaptions;
   $("skip").checked = skipMissing;
   $("setSunday").checked = sundayOnly;
+  $("srcDaily").value = srcDaily;
+  $("srcSunday").value = srcSunday;
   $("prevDay").innerHTML = sundayOnly ? "&lsaquo; Previous Sunday" : "&lsaquo; Previous day";   // the buttons say what they do
   $("nextDay").innerHTML = sundayOnly ? "Next Sunday &rsaquo;" : "Next day &rsaquo;";
   $("setTools").checked = showTools;
@@ -2051,6 +2088,8 @@ function applySundayMode(on) {                        // used by the Settings sw
   }
 }
 $("setSunday").addEventListener("change", e => applySundayMode(e.target.checked));
+$("srcDaily").addEventListener("change", e => { srcDaily = e.target.value; saveSettings(); showDay(cur.y, cur.m, cur.d); });
+$("srcSunday").addEventListener("change", e => { srcSunday = e.target.value; saveSettings(); showDay(cur.y, cur.m, cur.d); });
 $("setTools").addEventListener("change", e => {
   showTools = e.target.checked; if (!showTools) unplacedOpen = false;
   saveSettings(); syncSettingsUI(); showDay(cur.y, cur.m, cur.d);
