@@ -851,7 +851,7 @@ async function resolveMonth(y, m, onGaps) {
   if (INDEX && INDEX.months[key] && range(y, m)) {          // answered from the index: no wiki requests
     const [ilo, ihi] = range(y, m), byDayI = {};
     for (const [ds, list] of Object.entries(INDEX.months[key].d))
-      byDayI[+ds] = list.map(e => ({ title: e[0], url: INDEX.base + e[1], note: undefined, override: false, idx: e }));
+      byDayI[+ds] = list.map(e => ({ title: e[0], url: INDEX.base + e[1], note: undefined, override: false, idx: e, colorHint: e[4] === 1 }));
     await applyAutoMoves(key, byDayI, true);
     const resI = { byDay: byDayI, other: [], days: daysIn(y, m), lo: ilo, hi: ihi };
     monthCache.set(key, resI);
@@ -932,6 +932,24 @@ async function resolveMonth(y, m, onGaps) {
   }
 
   await applyAutoMoves(key, byDay);                  // untangle known mix-ups (June 11, 1984)
+
+  // 4c. June 1996 has one unlabeled file: the color edition of the June 6, 1996 strip. It goes on June 6 as a second
+  //     picture beside the black-and-white one, and is marked as color so "Prioritize color" and the C key know.
+  const AUTO_ADD = { "1996-5": { day: 6, color: true } };
+  const addRule = AUTO_ADD[key];
+  if (addRule) {
+    let pick = other.length === 1 ? 0 : -1;                                   // the only unlabeled file...
+    if (pick < 0) {                                                           // ...or the only one whose name says color
+      const hinted = other.map((f, i) => /colou?r/i.test(f.title) ? i : -1).filter(i => i >= 0);
+      if (hinted.length === 1) pick = hinted[0];
+    }
+    if (pick >= 0 && !seen.has(other[pick].url)) {
+      const f = other.splice(pick, 1)[0];
+      seen.add(f.url);
+      add(addRule.day, f, "Placed automatically: the color edition of this strip.");
+      if (addRule.color) byDay[addRule.day][byDay[addRule.day].length - 1].colorHint = true;
+    }
+  }
 
   // 5. look up file names directly for days that are still empty
   const gaps = [];
@@ -1127,7 +1145,8 @@ function measureImage(url, needColor) {             // size (and, if asked and a
     im.src = url;
   });
 }
-const isColorPic = c => {                            // known from the picture, or else from the file name
+const isColorPic = c => {                            // known to be color, or read from the picture, or else from the file name
+  if (c.colorHint === true) return true;
   const i = imgInfo.get(c.url);
   return i && i.color !== null ? i.color : /colou?r/i.test(c.title || "");
 };
@@ -1889,9 +1908,11 @@ async function buildIndex() {
             let info = null;
             try { info = await getNotes(f, y, m, d); } catch (e) {}
             const paras = (info ? ownNotes(info.paras, m, d) : []).filter(p => !isDateOnly(p.text));
-            dmap[d].push([f.title, f.url,
+            const row = [f.title, f.url,
               paras.length ? paras.map(p => p.li ? [p.text, 1] : p.text) : 0,
-              paras.length && info.refs.length ? info.refs : 0]);
+              paras.length && info.refs.length ? info.refs : 0];
+            if (f.colorHint) row.push(1);                  // marked as the color edition
+            dmap[d].push(row);
             strips++;
           }
         }
